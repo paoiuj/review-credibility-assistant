@@ -3,20 +3,22 @@
 <head>
 <meta charset="utf-8">
 <style>
-  body { width: 260px; margin: 0; padding: 12px; font: 13px/1.6 "Microsoft YaHei", sans-serif; color: #222; }
+  body { width: 280px; margin: 0; padding: 12px; font: 13px/1.6 "Microsoft YaHei", sans-serif; color: #222; }
   h3 { margin: 0 0 6px; font-size: 14px; color: #1f4e79; }
   .ok { color: #1b6b39; } .bad { color: #b3261e; }
   button { width: 100%; padding: 8px; margin-top: 8px; border: 0; border-radius: 6px;
            background: #1f4e79; color: #fff; cursor: pointer; font-size: 13px; }
   button:disabled { background: #b8c2cc; cursor: default; }
+  a { display: inline-block; margin-top: 8px; color: #1f4e79; font-size: 12px; }
   small { color: #777; display: block; margin-top: 8px; }
 </style>
 </head>
 <body>
   <h3>评价可信度助手</h3>
   <div id="status">检查本地服务…</div>
-  <button id="run">重新分析当前页</button>
-  <small>可信 = 像真人写的 + 有实际帮助。请在商品评价页使用。</small>
+  <button id="run">重新生成建议</button>
+  <a id="console" href="http://127.0.0.1:7860" target="_blank" rel="noreferrer">打开本地分析台（设置 Cookie）</a>
+  <small>在淘宝/天猫商品页会自动弹出建议；关闭后可点页面右侧「评价可信度」再打开。</small>
   <script src="popup.js"></script>
 </body>
 </html>

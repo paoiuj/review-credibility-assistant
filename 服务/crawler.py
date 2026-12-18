@@ -85,28 +85,53 @@ def parse_jsonp_loose(text: str) -> dict:
         raise
 
 
-def get_comment_data(auction_id: str, cookies: dict, page: int, page_size: int = 20) -> dict:
-    params_data = {
-        "showTrueCount": False, "auctionNumId": str(auction_id),
-        "pageNo": page, "pageSize": page_size, "rateType": "", "rateSrc": "pc_rate_list",
-    }
-    eP_data = json.dumps(params_data, separators=(",", ":"))
-    token_cookie = cookies.get("_m_h5_tk", "")
-    if not token_cookie or "_" not in token_cookie:
-        raise RuntimeError("Cookie 中未找到 _m_h5_tk")
-    token = token_cookie.split("_")[0]
-    t = str(int(time.time() * 1000))
-    sign = sign_request(token, t, eP_data)
-    url = "https://h5api.m.tmall.com/h5/mtop.taobao.rate.detaillist.get/6.0/"
-    headers = {"referer": "https://detail.tmall.com/", "user-agent": USER_AGENT}
-    params = {
-        "jsv": "2.7.4", "appKey": APP_KEY, "t": t, "sign": sign,
-        "api": "mtop.taobao.rate.detaillist.get", "v": "6.0",
-        "type": "jsonp", "dataType": "jsonp", "callback": "mtopjsonppcdetail4", "data": eP_data,
-    }
-    resp = httpx.get(url, headers=headers, cookies=cookies, params=params, timeout=30)
-    resp.raise_for_status()
-    return parse_jsonp_loose(resp.text)
+def _apply_set_cookies(cookies: dict, resp) -> None:
+    """把响应里的 Set-Cookie 合并回 cookie jar（用于 _m_h5_tk 过期后续期）。"""
+    for sc in resp.headers.get_list("set-cookie"):
+        nv = sc.split(";", 1)[0]
+        if "=" in nv:
+            k, v = nv.split("=", 1)
+            cookies[k.strip()] = v.strip()
+
+
+def _is_token_error(api_json: dict) -> bool:
+    ret = api_json.get("ret") if isinstance(api_json, dict) else None
+    if not ret:
+        return False
+    joined = " ".join(str(x).upper() for x in ret)
+    return "TOKEN" in joined and any(x in joined for x in ("EXPIRED", "EXOIRED", "EMPTY", "INVALID"))
+
+
+def get_comment_data(auction_id: str, cookies: dict, page: int, page_size: int = 20,
+                     retries: int = 2) -> dict:
+    data = None
+    for attempt in range(retries + 1):
+        params_data = {
+            "showTrueCount": False, "auctionNumId": str(auction_id),
+            "pageNo": page, "pageSize": page_size, "rateType": "", "rateSrc": "pc_rate_list",
+        }
+        eP_data = json.dumps(params_data, separators=(",", ":"))
+        token_cookie = cookies.get("_m_h5_tk", "")
+        if not token_cookie or "_" not in token_cookie:
+            raise RuntimeError("Cookie 中未找到 _m_h5_tk")
+        token = token_cookie.split("_")[0]
+        t = str(int(time.time() * 1000))
+        sign = sign_request(token, t, eP_data)
+        url = "https://h5api.m.tmall.com/h5/mtop.taobao.rate.detaillist.get/6.0/"
+        headers = {"referer": "https://detail.tmall.com/", "user-agent": USER_AGENT}
+        params = {
+            "jsv": "2.7.4", "appKey": APP_KEY, "t": t, "sign": sign,
+            "api": "mtop.taobao.rate.detaillist.get", "v": "6.0",
+            "type": "jsonp", "dataType": "jsonp", "callback": "mtopjsonppcdetail4", "data": eP_data,
+        }
+        resp = httpx.get(url, headers=headers, cookies=cookies, params=params, timeout=30)
+        resp.raise_for_status()
+        _apply_set_cookies(cookies, resp)
+        data = parse_jsonp_loose(resp.text)
+        if _is_token_error(data) and attempt < retries:
+            continue
+        return data
+    return data
 
 
 def extract_comment_items(api_json: dict):
@@ -205,6 +230,7 @@ def crawl_reviews(item: str, cookie_str: str, max_pages: int = 10,
     cookies = parse_cookie_string(cookie_str)
     if not cookies.get("_m_h5_tk"):
         return {"ok": False, "message": "Cookie 中缺少 _m_h5_tk；请重新复制登录后的 Cookie。"}
+    initial_cookies = dict(cookies)
 
     try:
         data = get_comment_data(auction_id, cookies, 1, page_size)
@@ -248,5 +274,10 @@ def crawl_reviews(item: str, cookie_str: str, max_pages: int = 10,
             rows.append(r)
     if not rows:
         return {"ok": False, "message": "没有抓到有效评论。", "auction_id": auction_id}
+    if cookies != initial_cookies:
+        try:
+            save_cookie_string("; ".join(f"{k}={v}" for k, v in cookies.items()))
+        except Exception:
+            pass
     return {"ok": True, "message": "ok", "auction_id": auction_id, "title": title,
             "total_pages": total_pages, "fetched_pages": pages_to_fetch, "rows": rows}

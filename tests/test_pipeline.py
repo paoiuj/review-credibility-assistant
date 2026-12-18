@@ -72,3 +72,26 @@ def test_crawler_item_id_and_cookie():
     assert crawler.parse_item_id("不是链接") is None
     jar = crawler.parse_cookie_string("a=1; _m_h5_tk=abc_123; cookie2=xyz")
     assert jar["_m_h5_tk"] == "abc_123" and jar["cookie2"] == "xyz"
+
+
+def test_llm_status_has_no_key():
+    import llm
+    st = llm.status()
+    assert "api_key" not in st
+    assert "sk-" not in repr(st)
+
+
+def test_advice_fallback_without_llm():
+    import advice
+    rows = [
+        {"text": "用了一周，确实好用", "rating": "好评"},
+        {"text": "质量很好，物流很快", "rating": "好评"},
+    ]
+    labels = [
+        {"label": "可信", "prob_low": 0.2, "tier": "高"},
+        {"label": "低可信", "prob_low": 0.8, "tier": "高"},
+    ]
+    r = advice.summarize_reviews(rows, labels, use_llm=False)
+    assert r["advice"]["verdict"]
+    assert r["counts"]["n"] == 2 and r["counts"]["trusted"] == 1
+    assert r["llm"]["used"] is False

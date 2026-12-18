@@ -1,15 +1,21 @@
 {
   "manifest_version": 3,
   "name": "评价可信度助手",
-  "version": "0.1.0",
-  "description": "自动读取当前网页的评价，标注每条评价是否可信（像真人写的 + 有实际帮助）。",
-  "permissions": ["storage"],
-  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "version": "0.2.0",
+  "description": "在淘宝/天猫商品页弹出悬浮助手：先给评价可信度总结和购物建议，再折叠可信/低可信评论。",
+  "permissions": [],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "*://*.taobao.com/*",
+    "*://*.tmall.com/*",
+    "*://*.tmall.hk/*"
+  ],
   "background": {"service_worker": "background.js"},
   "action": {"default_popup": "popup.html"},
   "content_scripts": [
     {
-      "matches": ["http://*/*", "https://*/*"],
+      "matches": ["*://*.taobao.com/*", "*://*.tmall.com/*", "*://*.tmall.hk/*"],
       "js": ["content.js"],
       "css": ["content.css"],
       "run_at": "document_idle"

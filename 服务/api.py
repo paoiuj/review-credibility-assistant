@@ -17,6 +17,8 @@ from pydantic import BaseModel
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from crawler import (cookie_status, crawl_reviews, delete_cookie, load_cookie,
                      save_cookie_string)
+import advice as advice_lib
+import llm
 
 PRODUCT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 产品/
 ROOT = os.path.dirname(PRODUCT_DIR)
@@ -103,6 +105,12 @@ class CrawlIn(BaseModel):
     cookie: str | None = None
 
 
+class AdviceIn(BaseModel):
+    item: str
+    max_pages: int = 10
+    use_llm: bool = True
+
+
 def label_texts(texts: list[str]):
     if not texts:
         return []
@@ -137,7 +145,8 @@ def summarize(results):
 @app.get("/health")
 def health():
     return {"status": "ok", "model": META.get("model"), "tau": TAU,
-            "version": META.get("version", "v1"), "cookie": cookie_status()}
+            "version": META.get("version", "v1"), "cookie": cookie_status(),
+            "llm": llm.status()}
 
 
 @app.post("/api/analyze")
@@ -196,6 +205,31 @@ def crawl(payload: CrawlIn):
             "title": res.get("title", ""), "total_pages": res.get("total_pages"),
             "fetched_pages": res.get("fetched_pages"), "reviews": reviews,
             "summary": summarize(preds)}
+
+
+@app.post("/api/advice")
+def advice(payload: AdviceIn):
+    ck = load_cookie()
+    if not ck:
+        return {"ok": False, "message": "未设置 Cookie：请先粘贴淘宝登录 Cookie（页面里 F12 → Network → 复制 Cookie）。"}
+    res = crawl_reviews(payload.item, ck, max_pages=max(1, min(int(payload.max_pages or 10), 50)))
+    if not res.get("ok"):
+        return res
+    rows = res["rows"][:300]
+    preds = label_texts([r["text"] for r in rows])
+    adv = advice_lib.summarize_reviews(
+        rows, preds, title=res.get("title", ""), item=res.get("auction_id", ""),
+        use_llm=bool(payload.use_llm))
+    reviews = []
+    for r, p in zip(rows, preds):
+        reviews.append({
+            "rid": r["rid"], "text": r["text"], "date": r["date"],
+            "rating": r["rating"], "label": p["label"], "prob_low": p["prob_low"],
+            "tier": p["tier"], "reasons": p["reasons"],
+        })
+    return {"ok": True, "auction_id": res["auction_id"], "title": res.get("title", ""),
+            "total_pages": res.get("total_pages"), "fetched_pages": res.get("fetched_pages"),
+            "reviews": reviews, **adv}
 
 
 @app.get("/demo", response_class=HTMLResponse)

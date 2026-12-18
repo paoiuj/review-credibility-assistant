@@ -12,6 +12,14 @@ cookie.txt
 chrome_profile/
 .reviewai_login_profile/
 
+# LLM 密钥（绝不提交）
+.env
+.env.*
+!.env.example
+.reviewai_llm.env
+*.key
+secrets/
+
 # 系统
 .DS_Store
 Thumbs.db

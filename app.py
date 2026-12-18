@@ -22,6 +22,8 @@ BASE = ROOT if os.path.exists(os.path.join(ROOT, "模型", "v4", "tfidf_lr_v4.jo
 DATA_DIR = os.path.join(BASE, "数据")
 sys.path.insert(0, os.path.join(PRODUCT_DIR, "服务"))
 import crawler  # noqa: E402
+import advice as advice_lib  # noqa: E402
+import llm  # noqa: E402
 
 # 优先使用 v4（639 条定稿人工标签训练）
 if os.path.exists(os.path.join(BASE, "模型", "v4", "tfidf_lr_v4.joblib")):
@@ -158,29 +160,38 @@ def delete_cookie_ui():
     return cookie_state_md()
 
 
-def crawl_and_analyze(item, max_pages, cookie_text):
+def llm_state_md():
+    st = llm.status()
+    if st.get("configured"):
+        return f"LLM：已配置（{st.get('model')}）"
+    return "LLM：未配置（AI 建议将退回本地统计）"
+
+
+def crawl_and_analyze(item, max_pages, cookie_text, gen_advice=True):
     if cookie_text and cookie_text.strip():
         try:
             crawler.save_cookie_string(cookie_text)
         except ValueError as e:
-            return f"❌ {e}", pd.DataFrame(), None, cookie_state_md()
+            return f"❌ {e}", pd.DataFrame(), None, cookie_state_md(), ""
     ck = crawler.load_cookie()
     if not ck:
-        return "❌ 还没有 Cookie：请先粘贴登录 Cookie 并保存。", pd.DataFrame(), None, cookie_state_md()
+        return "❌ 还没有 Cookie：请先粘贴登录 Cookie 并保存。", pd.DataFrame(), None, cookie_state_md(), ""
     res = crawler.crawl_reviews(item, ck, max_pages=int(max_pages))
     if not res.get("ok"):
-        return f"❌ {res.get('message', '抓取失败')}", pd.DataFrame(), None, cookie_state_md()
+        return f"❌ {res.get('message', '抓取失败')}", pd.DataFrame(), None, cookie_state_md(), ""
     rows = res["rows"]
     texts = [r["text"] for r in rows]
     probs = STAFF.predict_proba(texts)[:, list(STAFF.classes_).index("低可信")]
-    out = []
+    out, labels = [], []
     for r, p in zip(rows, probs):
         lab = "低可信" if p >= TAU else "可信"
+        tier = tier_of(float(p))
         out.append({
-            "判定": lab, "置信档": tier_of(float(p)), "概率": round(float(p), 3),
+            "判定": lab, "置信档": tier, "概率": round(float(p), 3),
             "评论文本": r["text"], "依据": " / ".join(reasons(r["text"], lab)),
             "日期": r["date"], "评分": r["rating"],
         })
+        labels.append({"label": lab, "prob_low": float(p), "tier": tier})
     df = pd.DataFrame(out)
     n = len(df)
     low = int((df["判定"] == "低可信").sum())
@@ -191,9 +202,14 @@ def crawl_and_analyze(item, max_pages, cookie_text):
         f"- 抓到 **{n}** 条（总 {res.get('total_pages')} 页，取了 {res.get('fetched_pages')} 页）\n"
         f"- 低可信 **{low}** 条（{low / n:.1%}），可信 {n - low} 条，高置信 {high} 条"
     )
+    advice_md = ""
+    if gen_advice:
+        adv = advice_lib.summarize_reviews(
+            rows, labels, title=res.get("title", ""), item=res.get("auction_id", ""), use_llm=True)
+        advice_md = advice_lib.to_markdown(adv)
     path = os.path.join(tempfile.gettempdir(), f"tb_reviews_{res['auction_id']}.csv")
     df.to_csv(path, index=False, encoding="utf-8-sig")
-    return summary, df, path, cookie_state_md()
+    return summary, df, path, cookie_state_md(), advice_md
 
 
 with gr.Blocks(title="评价可信度助手") as demo:
@@ -215,16 +231,21 @@ with gr.Blocks(title="评价可信度助手") as demo:
             save_cookie_btn = gr.Button("保存 Cookie")
             del_cookie_btn = gr.Button("删除 Cookie", variant="stop")
         cookie_status = gr.Markdown("Cookie：检查中…")
+        llm_status_md = gr.Markdown("LLM：检查中…")
+        gen_advice = gr.Checkbox(value=True, label="生成 AI 购物建议（需要 LLM Key；无 Key 时退回统计）")
         crawl_btn = gr.Button("抓取并分析", variant="primary")
+        crawl_advice = gr.Markdown()
         crawl_summary = gr.Markdown()
         crawl_df = gr.Dataframe(label="逐条结果")
         crawl_file = gr.File(label="下载 CSV")
         save_cookie_btn.click(save_cookie_ui, inputs=[cookie_in], outputs=[cookie_status])
         del_cookie_btn.click(delete_cookie_ui, outputs=[cookie_status])
-        crawl_btn.click(crawl_and_analyze, inputs=[item_in, pages_in, cookie_in],
-                        outputs=[crawl_summary, crawl_df, crawl_file, cookie_status])
+        crawl_btn.click(crawl_and_analyze, inputs=[item_in, pages_in, cookie_in, gen_advice],
+                        outputs=[crawl_summary, crawl_df, crawl_file, cookie_status, crawl_advice])
         demo.load(lambda: cookie_state_md(), outputs=[cookie_status])
+        demo.load(lambda: llm_state_md(), outputs=[llm_status_md])
         gr.Markdown("提示：Cookie 只保存在本机（`~/.reviewai_taobao_cookie`）；抓取按 2 秒/页限速；目前仅支持淘宝/天猫。")
+        gr.Markdown("AI 建议由 LLM 仅基于「可信评论」生成，并带证据编号；没有 LLM Key 时只显示本地统计。")
 
     with gr.Tab("分析台"):
         with gr.Row():
@@ -274,13 +295,15 @@ with gr.Blocks(title="评价可信度助手") as demo:
             "2. 按定稿标准“像真人写的 + 有实际帮助”完成 639 条人工金标准（400 条重标 + 239 条新品类）\n"
             "3. 只用人工金标准训练 TF-IDF（字符 1–3 元）+ 逻辑回归；LLM 标签不进入训练\n"
             "4. 阈值 τ=0.50；置信度三档按概率带划分\n"
-            "5. 产品入口：粘贴淘宝/天猫商品链接 → H5 评论接口抓取（需登录 Cookie，仅本地保存）→ v4 模型标注\n\n"
+            "5. 产品入口：粘贴淘宝/天猫商品链接 → H5 评论接口抓取（需登录 Cookie，仅本地保存）→ v4 模型标注\n"
+            "6. 可选 AI 建议：LLM 只基于「可信评论」生成，逐条带证据编号；无 Key 时退回统计摘要\n\n"
             "## 局限\n"
             "- 人工-LLM κ=0.455（639 条），没有人工-人工 κ\n"
             "- 人工金标准 639 条；跨集合宏 F1 0.731–0.756，低于同分布 CV 0.802\n"
             "- 可信类 F1 仅 0.692，模型更擅长判低可信\n"
             "- 痛点集原 176 条，按定稿标准重筛为 168 条；主题标签沿用早期标注\n"
             "- 抓取依赖登录 Cookie，可能过期或触发风控；目前只支持淘宝/天猫\n"
+            "- AI 建议是“可信评论的归纳”，不是商品事实；低可信比例高时可用证据很少\n"
             "- 本工具只判“文本层面的参考价值”，不判真伪、不判商品质量\n\n"
             f"> {DISCLAIMER}"
         )
