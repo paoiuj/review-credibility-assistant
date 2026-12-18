@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.env
+*.log
+
+# 本地 Cookie / 登录态（绝不提交）
+.reviewai_taobao_cookie
+cookie.txt
+chrome_profile/
+.reviewai_login_profile/
+
+# 系统
+.DS_Store
+Thumbs.db

@@ -1,0 +1,42 @@
+{
+ "model": "TF-IDF(char_wb 1-3, min_df=2, max_features=50000) + LogisticRegression(C=1.0, balanced)",
+ "tau": 0.5,
+ "version": "v4",
+ "train_size": 639,
+ "train": "定稿标准人工标签 639（400 重标 + 新品239）；不含任何 LLM 标签",
+ "eval": {
+  "cv5_combined639": {
+   "macro_f1": 0.8018,
+   "acc": 0.862
+  },
+  "cv5_old400": {
+   "macro_f1": 0.7527,
+   "acc": 0.843
+  },
+  "cv5_new239": {
+   "macro_f1": 0.768,
+   "acc": 0.828
+  },
+  "cross_old400_to_new239": {
+   "macro_f1": 0.7306,
+   "acc": 0.841,
+   "ci": [
+    0.648,
+    0.793
+   ]
+  },
+  "cross_new239_to_old400": {
+   "macro_f1": 0.7559,
+   "acc": 0.848,
+   "ci": [
+    0.702,
+    0.802
+   ]
+  },
+  "old_v1_on_relabel400": {
+   "macro_f1": 0.6695,
+   "acc": 0.71
+  }
+ },
+ "note": "金标准 639 条全部按定稿标准（像真人+有用）重新标注；早期150条旧标准与LLM标签不再使用。"
+}

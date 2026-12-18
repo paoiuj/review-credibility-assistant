@@ -1,0 +1,18 @@
+# 运行产品与推理（必需）
+numpy==2.3.5
+pandas==3.0.1
+scikit-learn==1.9.1
+joblib==1.6.0
+gradio==6.33.0
+
+# 本地 API 与商品抓取
+fastapi==0.168.0
+uvicorn==0.56.0
+httpx==0.29.0
+
+# 测试
+pytest==9.2.0
+
+# 仅复现「标注」与「编码器对照实验」时需要（体积大）
+# torch==2.15.0
+# transformers==5.27.0
